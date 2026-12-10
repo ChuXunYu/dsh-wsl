@@ -1,0 +1,49 @@
+name: dsh-wsl CI
+
+on:
+  push:
+    branches: [ main, "fix/**", "feat/**" ]
+    paths-ignore:
+      - "**.md"
+      - "assets/**"
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "assets/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Node 22 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Syntax & module load check
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check index.js
+          for file in lib/*.js lib/tools/*.js; do node --check "$file"; done
+          node -e "
+            import('./index.js').then((mod) => {
+              if (typeof mod.apply !== 'function') throw new Error('apply is not exported');
+              if (mod.name !== 'tool-wsl') throw new Error('unexpected plugin name: ' + mod.name);
+              console.log('plugin module loads:', Object.keys(mod).sort().join(', '));
+            });
+          "
+      - name: Run client test suite (317 tests)
+        run: node test/client.mjs
+      - name: Verify npm package tarball
+        run: npm pack --dry-run
